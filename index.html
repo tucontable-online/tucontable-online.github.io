@@ -246,7 +246,7 @@ function salir(caducada) {
 /* =========================================================
  *  VISTA CLIENTE
  * ========================================================= */
-var TABS_CLI = [['inicio', '🏠', 'Inicio'], ['subir', '📷', 'Subir'], ['facturas', '🧾', 'Facturas'], ['banco', '🏦', 'Banco'], ['impuestos', '📊', 'Impuestos'], ['pagos', '📅', 'Pagos']];
+var TABS_CLI = [['inicio', '🏠', 'Inicio'], ['subir', '📷', 'Subir'], ['facturas', '🧾', 'Facturas'], ['banco', '🏦', 'Banco'], ['impuestos', '📊', 'Impuestos'], ['pagos', '📅', 'Pagos'], ['chat', '💬', 'Chat']];
 
 function clienteInicio(anio) {
   cargando(true);
@@ -263,7 +263,7 @@ function pintarCliente() {
   }
   $('tabs').classList.remove('hidden');
   $('tabs').innerHTML = TABS_CLI.map(function (t) {
-    return '<button class="' + (S.tab === t[0] ? 'on' : '') + '" onclick="irTab(\'' + t[0] + '\')"><span class="ic">' + t[1] + '</span>' + t[2] + '</button>';
+    return '<button class="' + (S.tab === t[0] ? 'on' : '') + '" onclick="irTab(\'' + t[0] + '\')"><span class="ic">' + t[1] + '</span>' + t[2] + (t[0] === 'chat' && S.data.msgSinLeer && !S.verComo ? ' <b style="color:#c0392b">(' + S.data.msgSinLeer + ')</b>' : '') + '</button>';
   }).join('');
   var d = S.data, h = '';
   if (S.chart) { S.chart.destroy(); S.chart = null; }
@@ -272,9 +272,11 @@ function pintarCliente() {
   else if (S.tab === 'facturas') h = vFacturas(d);
   else if (S.tab === 'banco') h = vBanco(d);
   else if (S.tab === 'impuestos') h = selectorAnio('clienteInicio') + vImpuestos(d.resumen);
+  else if (S.tab === 'chat') h = vChat();
   else h = vPagos(d);
   $('app').innerHTML = h;
   if (S.tab === 'inicio') grafico(d.resumen.meses);
+  if (S.tab === 'chat') cargarChat();
   window.scrollTo(0, 0);
 }
 
@@ -297,6 +299,7 @@ function vInicio(d) {
   var h = '<div class="barra" style="justify-content:space-between"><h2 style="margin:0">Hola, ' + esc(d.cliente.Nombre) + '</h2>' + selectorAnio('clienteInicio').replace('class="barra"', 'style="display:flex;gap:8px;align-items:center"') + '</div>';
   h += bloqueNotifCliente(d);
   h += bloqueCertCliente(d);
+  if (d.msgSinLeer && !S.verComo) h += '<div class="card" style="border-color:#9cc3e6;background:#f3f8fd;cursor:pointer" onclick="irTab(\'chat\')"><b>💬 Tienes ' + d.msgSinLeer + (d.msgSinLeer === 1 ? ' mensaje nuevo' : ' mensajes nuevos') + ' de la asesoría</b><div class="sub">Pulsa para leer.</div></div>';
   h += '<div class="grid g2">';
   h += '<div class="card"><h3>Dinero en bancos</h3>';
   if (t.hayDatos) {
@@ -566,7 +569,7 @@ function pintarAdmin() {
     '<div class="card" style="margin-top:12px"><h3>Por revisar</h3>' + (l.filter(function (c) { return c.Pendientes > 0; }).map(function (c) {
       return '<div class="fila click" style="cursor:pointer" onclick="abrirFicha(\'' + c.ID + '\')"><span>' + esc(c.Nombre) + '</span><span class="badge b-pend">' + c.Pendientes + ' nuevas</span></div>';
     }).join('') || '<div class="sub">Todo revisado.</div>') + '</div>' +
-    bloqueCertAdmin(l) +
+    bloqueMsgAdmin(l) + bloqueCertAdmin(l) +
     (l.length ? '' : '<div class="card"><b>Empieza dando de alta tu primer cliente</b> con el botón “+ Cliente” de arriba. Recuerda configurar antes el nombre de tu despacho y la lectura automática en ⚙.</div>') +
     '</div></div>';
   pintarListaCli();
@@ -577,7 +580,7 @@ function pintarListaCli() {
   var el = $('listaCli'); if (!el) return;
   el.innerHTML = S.admin.clientes.filter(function (c) { return !q || (c.Nombre + ' ' + c.NIF).toLowerCase().indexOf(q) >= 0; }).map(function (c) {
     return '<div class="cli ' + (S.admin.cid === c.ID ? 'on' : '') + '" onclick="abrirFicha(\'' + c.ID + '\')"><div style="min-width:0"><div class="t">' + esc(c.Nombre) + (c.Activo ? '' : ' <span class="badge">inactivo</span>') + '</div>' +
-      '<div class="sub">' + esc(c.RegimenRenta) + ' · IVA ' + esc(c.RegimenIVA) + '</div></div>' + (c.Cert && c.Cert.dias !== null && c.Cert.dias <= 30 ? '<span title="Certificado" style="margin-right:4px">🔐</span>' : '') + (c.Pendientes ? '<span class="badge b-pend">' + c.Pendientes + '</span>' : '') + '</div>';
+      '<div class="sub">' + esc(c.RegimenRenta) + ' · IVA ' + esc(c.RegimenIVA) + '</div></div>' + (c.Msg ? '<span class="badge b-gasto" style="margin-right:4px;white-space:nowrap">💬 ' + c.Msg + '</span>' : '') + (c.Cert && c.Cert.dias !== null && c.Cert.dias <= 30 ? '<span title="Certificado" style="margin-right:4px">🔐</span>' : '') + (c.Pendientes ? '<span class="badge b-pend">' + c.Pendientes + '</span>' : '') + '</div>';
   }).join('') || '<div class="sub">Sin clientes</div>';
 }
 
@@ -606,11 +609,13 @@ function pintarFicha() {
     '<button class="btn sec peq" onclick="modalExportar()">⬇ Exportar</button>' +
     '<a class="btn sec peq" style="text-decoration:none" target="_blank" href="' + esc(d.admin.carpetaUrl) + '">📁 Carpeta</a>' +
     '<a class="btn sec peq" style="text-decoration:none" target="_blank" href="' + esc(d.admin.hojaUrl) + '">📄 Hoja</a></div></div></div>';
-  var pts = [['facturas', 'Facturas' + (d.pendientes ? ' (' + d.pendientes + ')' : '')], ['banco', 'Banco'], ['notificaciones', 'Notificaciones' + (nPend(d) ? ' (' + nPend(d) + ')' : '')], ['certificados', 'Certificados' + (nCertAviso(d) ? ' (' + nCertAviso(d) + ')' : '')], ['resumen', 'Resumen e impuestos'], ['tesoreria', 'Tesorería'], ['prevision', 'Previsión'], ['presentados', 'Presentados'], ['datos', 'Datos fiscales']];
+  var nMsg = (S.admin.clientes.filter(function (x) { return x.ID === S.admin.cid; })[0] || {}).Msg || 0;
+  var pts = [['facturas', 'Facturas' + (d.pendientes ? ' (' + d.pendientes + ')' : '')], ['chat', '💬 Mensajes' + (nMsg ? ' (' + nMsg + ')' : '')], ['banco', 'Banco'], ['notificaciones', 'Notificaciones' + (nPend(d) ? ' (' + nPend(d) + ')' : '')], ['certificados', 'Certificados' + (nCertAviso(d) ? ' (' + nCertAviso(d) + ')' : '')], ['resumen', 'Resumen e impuestos'], ['tesoreria', 'Tesorería'], ['prevision', 'Previsión'], ['presentados', 'Presentados'], ['datos', 'Datos fiscales']];
   h += '<div class="pt">' + pts.map(function (p) { return '<button class="' + (pt === p[0] ? 'on' : '') + '" onclick="irPt(\'' + p[0] + '\')">' + p[1] + '</button>'; }).join('') + '</div>';
   if (pt === 'facturas') h += aFacturas(d);
   else if (pt === 'banco') h += aBanco(d);
   else if (pt === 'notificaciones') h += aNotif(d);
+  else if (pt === 'chat') h += vChat();
   else if (pt === 'certificados') h += aCert(d);
   else if (pt === 'resumen') h += aResumen(d);
   else if (pt === 'tesoreria') h += aTesoreria(d);
@@ -619,6 +624,7 @@ function pintarFicha() {
   else h += aDatos(d);
   $('ficha').innerHTML = h;
   if (pt === 'resumen') grafico(d.resumen.meses);
+  if (pt === 'chat') cargarChat();
   if (pt === 'datos') visibilidadParams('e');
 }
 
@@ -1224,6 +1230,99 @@ function estadoNotif(id, e) { cargando(true); call('estadoNotif', { cid: S.admin
 function borrarNotif(id) {
   if (!confirm('¿Borrar esta notificación?')) return;
   cargando(true); call('borrarNotif', { cid: S.admin.cid, id: id }).then(function () { cargando(false); recargarFicha(); }).catch(fallo);
+}
+
+/* --- Chat con el cliente --- */
+var CHAT = { timer: null, n: -1, adj: null };
+function chatAdmin() { return S.modo === 'admin' && !S.verComo; }
+function chatCid() { return chatAdmin() ? S.admin.cid : S.verComo; }
+function bloqueMsgAdmin(l) {
+  var x = l.filter(function (c) { return c.Msg > 0; });
+  return '<div class="card"><h3>💬 Mensajes sin leer</h3>' + (x.map(function (c) {
+    return '<div class="fila" style="cursor:pointer" onclick="S.admin.pt=\'chat\';abrirFicha(\'' + c.ID + '\')"><span>' + esc(c.Nombre) + '</span><span class="badge b-gasto">' + c.Msg + (c.Msg === 1 ? ' nuevo' : ' nuevos') + '</span></div>';
+  }).join('') || '<div class="sub">No hay mensajes pendientes.</div>') +
+    '<button class="btn sec peq" style="margin-top:10px" onclick="adminInicio()">↻ Actualizar</button></div>';
+}
+function vChat() {
+  var ver = S.modo === 'admin' && S.verComo;
+  return '<div class="card" style="padding:0;overflow:hidden"><div style="padding:12px 14px;border-bottom:1px solid var(--borde);display:flex;justify-content:space-between;align-items:center">' +
+    '<b>' + (chatAdmin() ? 'Conversación con ' + esc(S.admin.ficha.cliente.Nombre) : 'Chat con ' + esc(B.despacho)) + '</b>' +
+    '<button class="btn sec peq" onclick="cargarChat()">↻</button></div>' +
+    '<div id="chatLista" style="height:55vh;min-height:280px;overflow-y:auto;padding:12px;background:#f6f8fb"><div class="spin" style="margin:30px auto"></div></div>' +
+    (ver ? '<div class="sub" style="padding:12px">Estás viendo el chat como el cliente. Para escribirle, vuelve a su ficha → Mensajes.</div>' :
+    '<div style="padding:10px;border-top:1px solid var(--borde)"><div id="chatAdj" class="sub" style="margin-bottom:6px"></div>' +
+    '<div style="display:flex;gap:8px;align-items:flex-end"><label class="btn sec peq" style="cursor:pointer;margin:0" title="Adjuntar foto o PDF">📎<input type="file" accept="image/*,application/pdf" hidden onchange="adjChat(this)"></label>' +
+    '<textarea id="chatTxt" rows="2" style="flex:1;margin:0" placeholder="Escribe tu mensaje…"></textarea>' +
+    '<button class="btn" style="margin:0" onclick="enviarChat()">Enviar</button></div></div>') + '</div>' +
+    (chatAdmin() ? '' : '<div class="pie">La asesoría te contestará por aquí lo antes posible.</div>');
+}
+function textoMsg(t) { return esc(t).replace(/\n/g, '<br>').replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'); }
+function pintarChat(l) {
+  var el = $('chatLista'); if (!el) return;
+  var abajo = el.scrollHeight - el.scrollTop - el.clientHeight < 60 || CHAT.n !== l.length;
+  var miRol = chatAdmin() ? 'asesor' : 'cliente', dia = '';
+  el.innerHTML = l.length ? l.map(function (m) {
+    var mio = m.De === miRol, f = String(m.Fecha), h = '';
+    if (f.slice(0, 10) !== dia) { dia = f.slice(0, 10); h += '<div class="sub" style="text-align:center;margin:10px 0 6px">' + fd(dia) + '</div>'; }
+    var adj = '';
+    if (m.Adjunto) {
+      adj = '<div style="margin-top:6px"><button class="btn sec peq" onclick="verAdjMsg(\'' + m.ID + '\')">' + (m.Adjunto.mime === 'application/pdf' ? '📄 ' : '🖼 ') + esc(m.Adjunto.nombre) + '</button></div>';
+      if (chatAdmin() && m.De === 'cliente') adj += m.FacturaId ? '<div class="sub" style="margin-top:4px">✓ Pasada a facturas</div>' :
+        '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec peq" onclick="msgAFactura(\'' + m.ID + '\',\'Gasto\')">→ Factura de gasto</button><button class="btn sec peq" onclick="msgAFactura(\'' + m.ID + '\',\'Venta\')">→ Factura de venta</button></div>';
+    }
+    return h + '<div style="display:flex;justify-content:' + (mio ? 'flex-end' : 'flex-start') + ';margin:4px 0"><div style="max-width:82%;padding:8px 11px;border-radius:12px;' +
+      (mio ? 'background:var(--pri);color:#fff;border-bottom-right-radius:3px' : 'background:#fff;border:1px solid var(--borde);border-bottom-left-radius:3px') + '">' +
+      (m.Texto ? '<div style="white-space:normal;word-wrap:break-word">' + textoMsg(m.Texto) + '</div>' : '') + adj +
+      '<div style="font-size:11px;opacity:.7;text-align:right;margin-top:3px">' + f.slice(11, 16) + (mio ? (m.Leido ? ' ✓✓' : ' ✓') : '') + '</div></div></div>';
+  }).join('') : '<div class="sub" style="text-align:center;margin-top:40px">' + (chatAdmin() ? 'Todavía no hay mensajes. Escribe el primero.' : 'Escríbenos aquí cualquier duda o envíanos un documento.') + '</div>';
+  if (abajo) el.scrollTop = el.scrollHeight;
+  CHAT.n = l.length;
+}
+function cargarChat() {
+  if (CHAT.timer) { clearInterval(CHAT.timer); CHAT.timer = null; }
+  CHAT.n = -1;
+  var cid = chatCid();
+  function leer() {
+    if (!$('chatLista')) { clearInterval(CHAT.timer); CHAT.timer = null; return; }
+    call('chat', { cid: cid }).then(function (l) {
+      if (chatCid() !== cid) return;
+      pintarChat(l);
+      if (chatAdmin()) { S.admin.clientes.forEach(function (c) { if (c.ID === cid && c.Msg) { c.Msg = 0; pintarListaCli(); } }); }
+      else if (!S.verComo && S.data.msgSinLeer) { S.data.msgSinLeer = 0; var b = document.querySelector('#tabs button:last-child b'); if (b) b.remove(); }
+    }).catch(function (e) { var el = $('chatLista'); if (el && e.message !== 'SESION' && CHAT.n < 0) el.innerHTML = '<div class="sub" style="padding:20px">' + esc(e.message) + '</div>'; });
+  }
+  leer();
+  CHAT.timer = setInterval(leer, 25000);
+}
+function adjChat(input) {
+  var f = input.files[0]; input.value = '';
+  if (!f) return;
+  CHAT.adj = f;
+  $('chatAdj').innerHTML = '📎 ' + esc(f.name) + ' <a href="#" onclick="CHAT.adj=null;$(\'chatAdj\').innerHTML=\'\';return false">quitar</a>';
+}
+function enviarChat() {
+  var t = $('chatTxt').value.trim(), f = CHAT.adj;
+  if (!t && !f) return toast('Escribe un mensaje', true);
+  var d = { cid: chatCid(), texto: t };
+  cargando(true, 'Enviando…');
+  (f ? prepararArchivo(f) : Promise.resolve(null)).then(function (a) {
+    if (a) { d.mime = a.mime; d.base64 = a.base64; d.nombre = f.name; }
+    return call('enviarMsg', d);
+  }).then(function () {
+    cargando(false); $('chatTxt').value = ''; CHAT.adj = null; $('chatAdj').innerHTML = '';
+    cargarChat();
+  }).catch(fallo);
+}
+function verAdjMsg(id) {
+  abrirModal('<div class="visor" id="visor"><div class="spin"></div></div><div id="visorPie"></div>');
+  call('adjuntoMsg', { cid: chatCid(), id: id }).then(mostrarDoc)
+    .catch(function (e) { var v = $('visor'); if (v && e.message !== 'SESION') v.innerHTML = '<div class="sub" style="padding:20px">' + esc(e.message) + '</div>'; });
+}
+function msgAFactura(id, tipo) {
+  cargando(true, 'Pasando a facturas…');
+  call('msgAFactura', { cid: S.admin.cid, id: id, tipo: tipo }).then(function () {
+    cargando(false); toast('Añadida a facturas para revisar'); S.admin.sucio = true; cargarChat();
+  }).catch(fallo);
 }
 
 /* --- Certificados digitales --- */
