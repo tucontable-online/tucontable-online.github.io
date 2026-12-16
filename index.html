@@ -246,7 +246,7 @@ function salir(caducada) {
 /* =========================================================
  *  VISTA CLIENTE
  * ========================================================= */
-var TABS_CLI = [['inicio', '🏠', 'Inicio'], ['subir', '📷', 'Subir'], ['facturas', '🧾', 'Facturas'], ['impuestos', '📊', 'Impuestos'], ['pagos', '📅', 'Pagos']];
+var TABS_CLI = [['inicio', '🏠', 'Inicio'], ['subir', '📷', 'Subir'], ['facturas', '🧾', 'Facturas'], ['banco', '🏦', 'Banco'], ['impuestos', '📊', 'Impuestos'], ['pagos', '📅', 'Pagos']];
 
 function clienteInicio(anio) {
   cargando(true);
@@ -270,6 +270,7 @@ function pintarCliente() {
   if (S.tab === 'inicio') h = vInicio(d);
   else if (S.tab === 'subir') h = vSubir();
   else if (S.tab === 'facturas') h = vFacturas(d);
+  else if (S.tab === 'banco') h = vBanco(d);
   else if (S.tab === 'impuestos') h = selectorAnio('clienteInicio') + vImpuestos(d.resumen);
   else h = vPagos(d);
   $('app').innerHTML = h;
@@ -439,6 +440,7 @@ function verFactura(id) {
     ['Pago', f.EstadoPago], ['Estado', ESTADO_CLI[f.Estado]], ['Tu nota', f.Notas]];
   var h = '<h3 style="margin:0 0 12px">' + esc(f.Contraparte || 'Factura') + '</h3><div class="dos"><div><div class="visor" id="visor"><div class="spin"></div></div><div id="visorPie"></div></div><div>' +
     filas.filter(function (x) { return x[1]; }).map(function (x) { return '<div class="fila"><span class="sub">' + x[0] + '</span><span style="text-align:right">' + esc(x[1]) + '</span></div>'; }).join('');
+  h += bloquePagos(f, false);
   if (f.Estado === 'Pendiente revisar') h += '<button class="btn sec peq" style="margin-top:14px;color:var(--mal);border-color:var(--mal)" onclick="borrarMia(\'' + f.ID + '\')">Borrar este envío</button>';
   h += '</div></div>';
   abrirModal(h);
@@ -600,9 +602,10 @@ function pintarFicha() {
     '<button class="btn sec peq" onclick="modalExportar()">⬇ Exportar</button>' +
     '<a class="btn sec peq" style="text-decoration:none" target="_blank" href="' + esc(d.admin.carpetaUrl) + '">📁 Carpeta</a>' +
     '<a class="btn sec peq" style="text-decoration:none" target="_blank" href="' + esc(d.admin.hojaUrl) + '">📄 Hoja</a></div></div></div>';
-  var pts = [['facturas', 'Facturas' + (d.pendientes ? ' (' + d.pendientes + ')' : '')], ['resumen', 'Resumen e impuestos'], ['tesoreria', 'Tesorería'], ['prevision', 'Previsión'], ['presentados', 'Presentados'], ['datos', 'Datos fiscales']];
+  var pts = [['facturas', 'Facturas' + (d.pendientes ? ' (' + d.pendientes + ')' : '')], ['banco', 'Banco'], ['resumen', 'Resumen e impuestos'], ['tesoreria', 'Tesorería'], ['prevision', 'Previsión'], ['presentados', 'Presentados'], ['datos', 'Datos fiscales']];
   h += '<div class="pt">' + pts.map(function (p) { return '<button class="' + (pt === p[0] ? 'on' : '') + '" onclick="irPt(\'' + p[0] + '\')">' + p[1] + '</button>'; }).join('') + '</div>';
   if (pt === 'facturas') h += aFacturas(d);
+  else if (pt === 'banco') h += aBanco(d);
   else if (pt === 'resumen') h += aResumen(d);
   else if (pt === 'tesoreria') h += aTesoreria(d);
   else if (pt === 'prevision') h += aPrevision(d);
@@ -703,11 +706,11 @@ function editarFactura(id) {
     '<div><label>Cuota IVA</label><input id="fIVA" inputmode="decimal" value="' + esc(f.IVA) + '"></div>' +
     '<div><label>Recargo equivalencia</label><input id="fRecargo" inputmode="decimal" value="' + esc(f.Recargo) + '"></div>' +
     '<div><label>Retención IRPF</label><input id="fRetencion" inputmode="decimal" value="' + esc(f.Retencion) + '"></div>' +
-    '<div><label>Total <a href="#" onclick="calcTotal();return false" style="font-size:12px">calcular</a></label><input id="fTotal" inputmode="decimal" value="' + esc(f.Total) + '"></div></div>' + desglose +
+    '<div><label>Total <a href="#" onclick="calcTotal();return false" style="font-size:12px">calcular</a></label><input id="fTotal" inputmode="decimal" value="' + esc(f.Total) + '"></div></div>' + desglose + bloquePagos(f, true) +
     '<label>Categoría</label><select id="fCategoria">' + opciones(cats, f.Categoria) + '</select>' +
     '<label>Concepto</label><input id="fConcepto" value="' + esc(f.Concepto) + '">' +
     '<div class="form2"><div><label>Vencimiento</label><input id="fVencimiento" type="date" value="' + esc(f.Vencimiento) + '"></div>' +
-    '<div><label>Pago / cobro</label><select id="fEstadoPago">' + opciones([['Pendiente', 'Pendiente'], [f.Tipo === 'Venta' ? 'Cobrada' : 'Pagada', f.Tipo === 'Venta' ? 'Cobrada' : 'Pagada']], f.EstadoPago) + '</select></div>' +
+    '<div><label>Pago / cobro</label><select id="fEstadoPago">' + opciones([['Pendiente', 'Pendiente'], ['Parcial', 'Parcial'], [f.Tipo === 'Venta' ? 'Cobrada' : 'Pagada', f.Tipo === 'Venta' ? 'Cobrada' : 'Pagada']], f.EstadoPago) + '</select></div>' +
     '<div><label>Estado</label><select id="fEstado">' + opciones(S.admin.ficha.admin.estados, f.Estado) + '</select></div></div>' +
     '<label>Notas</label><textarea id="fNotas" rows="2">' + esc(f.Notas) + '</textarea>' +
     '<div class="barra" style="margin-top:14px"><button class="btn" onclick="guardarFactura(\'' + f.ID + '\',true)">✓ Revisada y siguiente</button>' +
@@ -731,7 +734,7 @@ function guardarFactura(id, siguiente) {
   call('guardarFactura', { cid: S.admin.cid, factura: d }).then(function (f) {
     cargando(false); toast('Guardada');
     var L = S.admin.ficha.facturas;
-    for (var i = 0; i < L.length; i++) if (L[i].ID === id) L[i] = f;
+    for (var i = 0; i < L.length; i++) if (L[i].ID === id) { f.Pagos = L[i].Pagos; f.Pagado = L[i].Pagado; f.Pendiente = L[i].Pendiente; f.PorPuntear = L[i].PorPuntear; L[i] = f; }
     actualizarPendientes(); S.admin.sucio = true;
     var pos = pendientesAntes.indexOf(id);
     var sig = siguiente ? pendientesAntes.slice(pos + 1).concat(pendientesAntes.slice(0, pos)).filter(function (x) {
@@ -747,7 +750,7 @@ function releerFactura(id) {
   call('releer', { cid: S.admin.cid, id: id }).then(function (f) {
     cargando(false);
     var L = S.admin.ficha.facturas;
-    for (var i = 0; i < L.length; i++) if (L[i].ID === id) L[i] = f;
+    for (var i = 0; i < L.length; i++) if (L[i].ID === id) { f.Pagos = L[i].Pagos; f.Pagado = L[i].Pagado; f.Pendiente = L[i].Pendiente; f.PorPuntear = L[i].PorPuntear; L[i] = f; }
     S.admin.sucio = true; editarFactura(id); toast('Datos leídos de nuevo');
   }).catch(fallo);
 }
@@ -817,7 +820,7 @@ function aPrevision(d) {
       return '<tr><td>' + fd(r.Fecha) + '</td><td>' + esc(r.Concepto) + '</td><td>' + esc(r.Tipo) + '</td><td class="n">' + eur(r.Importe) + '</td><td>' + (r.Estado === 'Hecho' ? '<span class="badge b-cont">Hecho</span>' : '<span class="badge b-pend">Pendiente</span>') + '</td>' +
         '<td style="white-space:nowrap"><button class="btn sec peq" onclick="hechoPrev(\'' + r.ID + '\',\'' + (r.Estado === 'Hecho' ? 'Pendiente' : 'Hecho') + '\')">' + (r.Estado === 'Hecho' ? 'Deshacer' : 'Hecho') + '</button> <button class="btn sec peq" onclick="borrarFila(\'Prevision\',\'' + r.ID + '\')">Borrar</button></td></tr>';
     }).join('') || '<tr><td colspan="6" class="sub">Nada previsto.</td></tr>') + '</table></div></div>';
-  var pend = d.facturas.filter(function (f) { return f.EstadoPago === 'Pendiente' && f.Estado !== 'Descartada'; });
+  var pend = d.facturas.filter(function (f) { return (f.EstadoPago === 'Pendiente' || f.EstadoPago === 'Parcial') && f.Estado !== 'Descartada'; });
   h += '<div class="card"><h3>Facturas pendientes de pago o cobro</h3>' + (pend.map(function (f) {
     return '<div class="fila"><div><div>' + (f.Tipo === 'Venta' ? 'Cobro de ' : 'Pago a ') + esc(f.Contraparte || '—') + ' <span class="sub">' + esc(f.Numero) + '</span></div><div class="sub">Vence ' + fd(f.Vencimiento || f.Fecha) + '</div></div>' +
       '<div style="display:flex;gap:8px;align-items:center"><b>' + eur(f.Total) + '</b><button class="btn sec peq" onclick="marcarPago(\'' + f.ID + '\')">' + (f.Tipo === 'Venta' ? 'Cobrada' : 'Pagada') + '</button></div></div>';
@@ -855,6 +858,268 @@ function altaPres() {
   var d = { cid: S.admin.cid, Ejercicio: Number($('mEj').value), Modelo: $('mMod').value, Periodo: $('mPer').value, Importe: num($('mImp').value), Fecha: $('mFecha').value };
   cargando(true, 'Guardando…');
   call('presentado', d).then(function () { cargando(false); toast('Registrado'); recargarFicha(); }).catch(fallo);
+}
+
+/* --- Banco (cliente y asesor) --- */
+function filtrarMovs(movs, cuenta, mes, busca, solo) {
+  var q = (busca || '').toLowerCase();
+  return (movs || []).filter(function (m) {
+    if (cuenta && m.Cuenta !== cuenta) return false;
+    if (mes && String(m.Fecha).slice(5, 7) !== mes) return false;
+    if (q && (m.Concepto + ' ' + m.Importe).toLowerCase().indexOf(q) < 0) return false;
+    if (solo && !(m.Restante > 0.009)) return false;
+    return true;
+  });
+}
+function cuentasDe(d) { var c = {}; (d.movimientos || []).forEach(function (m) { c[m.Cuenta] = 1; }); return Object.keys(c).sort(); }
+function selMes(val, onch) {
+  return '<select style="width:auto" onchange="' + onch + '"><option value="">Todos los meses</option>' +
+    MESES.map(function (m, i) { var v = ('0' + (i + 1)).slice(-2); return '<option value="' + v + '" ' + (val === v ? 'selected' : '') + '>' + m + '</option>'; }).join('') + '</select>';
+}
+
+function vBanco(d) {
+  var cs = cuentasDe(d);
+  var h = '<h2 style="margin:4px 0 12px">Movimientos del banco</h2>';
+  h += '<div class="barra">' + selectorAnio('clienteInicio').replace(/^<div class="barra">|<\/div>$/g, '') +
+    (cs.length > 1 ? '<select style="width:auto" onchange="S.bCuenta=this.value;pintarCliente()"><option value="">Todas las cuentas</option>' + opciones(cs, S.bCuenta || '') + '</select>' : '') +
+    selMes(S.bMes || '', 'S.bMes=this.value;pintarCliente()') +
+    '<input style="width:auto;flex:1;min-width:140px" placeholder="Buscar…" value="' + esc(S.bBusca || '') + '" onchange="S.bBusca=this.value;pintarCliente()"></div>';
+  if (!(d.movimientos || []).length) return h + '<div class="card sub">Aquí verás los movimientos de tus cuentas cuando la asesoría cargue los extractos del banco.</div>';
+  var lista = filtrarMovs(d.movimientos, S.bCuenta, S.bMes, S.bBusca);
+  var ent = 0, sal = 0;
+  lista.forEach(function (m) { if (m.Importe > 0) ent += m.Importe; else sal += m.Importe; });
+  h += '<div class="grid g2" style="grid-template-columns:1fr 1fr"><div class="kpi"><div class="sub">Entradas</div><div class="v verde">' + eur(ent) + '</div></div>' +
+    '<div class="kpi"><div class="sub">Salidas</div><div class="v rojo">' + eur(sal) + '</div></div></div>';
+  h += '<div class="card" style="margin-top:12px">' + (lista.length ? lista.map(function (m) { return itemMov(m, false); }).join('') : '<div class="sub">No hay movimientos con estos filtros.</div>') + '</div>';
+  return h;
+}
+
+function itemMov(m, admin) {
+  var fs = (m.Facturas || []).map(function (x) {
+    return '<a href="#" class="badge b-rev" style="text-decoration:none" onclick="' + (admin ? 'editarFactura' : 'verFactura') + '(\'' + x.facturaId + '\');return false">🧾 ' + esc(x.nombre) +
+      (Math.abs(x.importe - Math.abs(m.Importe)) > 0.01 ? ' · ' + eur(x.importe) : '') + '</a>' +
+      (admin ? ' <a href="#" class="sub" style="text-decoration:none" onclick="quitarPunteo(\'' + x.punteo + '\');return false" title="Quitar enlace">✕</a>' : '');
+  }).join(' ');
+  var saldo = m.Saldo !== '' && m.Saldo !== null && m.Saldo !== undefined ? ' · saldo ' + eur(m.Saldo) : '';
+  return '<div class="fila" style="align-items:flex-start"><div style="min-width:0;flex:1"><div style="font-weight:600">' + esc(m.Concepto || '—') + '</div>' +
+    '<div class="sub">' + fd(m.Fecha) + ' · ' + esc(m.Cuenta) + saldo + '</div>' +
+    (fs ? '<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + fs + '</div>' : '') +
+    (admin && m.Restante > 0.009 ? '<div style="margin-top:6px"><button class="btn sec peq" onclick="modalPuntear(\'' + m.ID + '\')">Enlazar con factura' +
+      ((m.Facturas || []).length ? ' (quedan ' + eur(m.Restante) + ')' : '') + '</button></div>' : '') +
+    '</div><b class="' + (m.Importe < 0 ? 'rojo' : 'verde') + '" style="white-space:nowrap">' + eur(m.Importe) + '</b></div>';
+}
+
+function bloquePagos(f, admin) {
+  if (!f.Pagos || !f.Pagos.length) return '';
+  var h = '<div class="info" style="margin-top:12px"><b>' + (f.Tipo === 'Venta' ? 'Cobros' : 'Pagos') + ' en el banco</b>';
+  h += f.Pagos.map(function (p) {
+    return '<div class="fila" style="border-color:rgba(0,0,0,.06)"><div><div>' + fd(p.fecha) + ' · ' + esc(p.cuenta) + '</div><div class="sub">' + esc(p.concepto) + '</div></div>' +
+      '<div style="white-space:nowrap"><b>' + eur(p.importe) + '</b>' + (admin ? ' <a href="#" onclick="quitarPunteo(\'' + p.punteo + '\');return false" title="Quitar enlace">✕</a>' : '') + '</div></div>';
+  }).join('');
+  if (f.Pendiente > 0.009) h += '<div class="fila"><b>Pendiente</b><b class="rojo">' + eur(f.Pendiente) + '</b></div>';
+  return h + '</div>';
+}
+
+function aBanco(d) {
+  var a = S.admin, cs = cuentasDe(d);
+  (d.admin.tesoreria || []).forEach(function (r) { if (r.Cuenta && cs.indexOf(r.Cuenta) < 0) cs.push(r.Cuenta); });
+  var h = '<div class="card"><h3>Cargar extracto del banco</h3><div class="sub">Excel o CSV tal como lo descargas del banco. Los movimientos repetidos no se duplican y el saldo final pasa a Tesorería.</div>' +
+    '<div class="form2"><div><label>Cuenta</label><input id="bxCuenta" list="dlCtas" placeholder="Ej.: Sabadell ****1234"><datalist id="dlCtas">' + cs.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></div>' +
+    '<div><label>Archivo del banco</label><input id="bxFile" type="file" accept=".xlsx,.xls,.csv,.txt" onchange="leerExtracto(this)"></div></div><div id="bxPrev"></div></div>';
+  h += '<div class="card"><h3>Enlazar movimientos con facturas</h3><div class="sub">La app busca coincidencias por importe, fecha y nombre. Tú revisas y confirmas.</div>' +
+    '<button class="btn" style="margin-top:10px" onclick="buscarSugerencias()">Buscar coincidencias</button><div id="bxSug"></div></div>';
+  var lista = filtrarMovs(d.movimientos, a.bCuenta, a.bMes, a.bBusca, a.bSolo);
+  h += '<div class="barra">' + (cs.length > 1 ? '<select style="width:auto" onchange="S.admin.bCuenta=this.value;pintarFicha()"><option value="">Todas las cuentas</option>' + opciones(cs, a.bCuenta || '') + '</select>' : '') +
+    selMes(a.bMes || '', 'S.admin.bMes=this.value;pintarFicha()') +
+    '<input style="width:auto;flex:1;min-width:140px" placeholder="Buscar…" value="' + esc(a.bBusca || '') + '" onchange="S.admin.bBusca=this.value;pintarFicha()">' +
+    '<label class="chk" style="margin:0"><input type="checkbox" ' + (a.bSolo ? 'checked' : '') + ' onchange="S.admin.bSolo=this.checked;pintarFicha()"> Solo sin enlazar</label></div>';
+  h += '<div class="card">' + (lista.length ? lista.map(function (m) { return itemMov(m, true); }).join('') : '<div class="sub">No hay movimientos con estos filtros.</div>') + '</div>';
+  var lotes = {};
+  (d.movimientos || []).forEach(function (m) { if (m.Lote) lotes[m.Lote] = (lotes[m.Lote] || 0) + 1; });
+  var lk = Object.keys(lotes).sort().reverse();
+  if (lk.length) h += '<div class="card"><h3>Cargas realizadas</h3>' + lk.map(function (l) {
+    return '<div class="fila"><span>' + fechaLote(l) + ' · ' + lotes[l] + ' movimientos</span><button class="btn sec peq" onclick="borrarLote(\'' + l + '\')">Deshacer carga</button></div>';
+  }).join('') + '</div>';
+  return h;
+}
+function fechaLote(l) { var s = String(l).slice(1); return s.slice(4, 6) + '/' + s.slice(2, 4) + '/20' + s.slice(0, 2) + ' ' + s.slice(6, 8) + ':' + s.slice(8, 10); }
+
+var IMP = null, SUG = [];
+var ROLES = [['fecha', 'Fecha'], ['valor', 'Fecha valor'], ['concepto', 'Concepto'], ['concepto2', 'Más concepto'], ['importe', 'Importe'], ['cargo', 'Cargo (salida)'], ['abono', 'Abono (entrada)'], ['saldo', 'Saldo']];
+function cargarXLSX() {
+  return new Promise(function (res, rej) {
+    if (window.XLSX) return res();
+    var s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    s.onload = function () { res(); }; s.onerror = function () { rej(new Error('No se ha podido cargar el lector de Excel')); };
+    document.head.appendChild(s);
+  });
+}
+function leerTextoArchivo(file) {
+  return file.arrayBuffer().then(function (buf) {
+    var t = new TextDecoder('utf-8').decode(buf);
+    if (t.indexOf('�') >= 0) t = new TextDecoder('windows-1252').decode(buf);
+    return t;
+  });
+}
+function parseCSV(t) {
+  var muestra = t.replace(/\r/g, '').split('\n').slice(0, 15).join('\n');
+  var sep = [';', ',', '\t'].map(function (s) { return [s, muestra.split(s).length]; }).sort(function (a, b) { return b[1] - a[1]; })[0][0];
+  var rows = [], row = [], cur = '', q = false;
+  for (var i = 0; i < t.length; i++) {
+    var c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { row.push(cur); cur = ''; }
+    else if (c === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+    else if (c !== '\r') cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+function leerExtracto(input) {
+  var file = input.files && input.files[0];
+  if (!file) return;
+  cargando(true, 'Leyendo el extracto…');
+  var p = /\.(csv|txt)$/i.test(file.name) ? leerTextoArchivo(file).then(parseCSV)
+    : cargarXLSX().then(function () { return file.arrayBuffer(); }).then(function (buf) {
+      var wb = XLSX.read(buf, { type: 'array' });
+      return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
+    });
+  p.then(function (rows) { cargando(false); prepararImport(rows, file.name); }).catch(function (e) { cargando(false); toast(e.message, true); });
+}
+function normCab(s) { return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim(); }
+function detectar(rows) {
+  for (var i = 0; i < Math.min(rows.length, 40); i++) {
+    var c = rows[i].map(normCab);
+    var esFecha = function (x) { return x.indexOf('fecha') >= 0 || /^f\.? ?oper/.test(x); };
+    var f = c.findIndex(function (x) { return esFecha(x) && x.indexOf('valor') < 0; });
+    if (f < 0) f = c.findIndex(esFecha);
+    var imp = c.findIndex(function (x) { return /importe|cantidad/.test(x); });
+    var car = c.findIndex(function (x) { return /cargo|debe|gasto|reintegro/.test(x); });
+    var abo = c.findIndex(function (x) { return /abono|haber|ingreso/.test(x); });
+    if (f >= 0 && (imp >= 0 || (car >= 0 && abo >= 0))) {
+      var con = c.findIndex(function (x) { return /concepto|descripcion|movimiento|detalle/.test(x); });
+      var con2 = c.findIndex(function (x, k) { return k !== con && /mas datos|observaciones|referencia|beneficiario|ordenante|informacion/.test(x); });
+      return { fila: i, fecha: f, valor: c.findIndex(function (x, k) { return k !== f && x.indexOf('valor') >= 0; }), concepto: con, concepto2: con2,
+        importe: imp, cargo: imp >= 0 ? -1 : car, abono: imp >= 0 ? -1 : abo, saldo: c.findIndex(function (x) { return /saldo|disponible/.test(x); }) };
+    }
+  }
+  return { fila: 0, fecha: 0, valor: -1, concepto: 1, concepto2: -1, importe: 2, cargo: -1, abono: -1, saldo: -1 };
+}
+function aFecha(v) {
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+  var s = String(v || '').trim(), m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
+  if (m) { var y = m[3].length === 2 ? '20' + m[3] : m[3]; return y + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2); }
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  return m ? m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2) : '';
+}
+function aNum(v) {
+  if (typeof v === 'number') return v;
+  var s = String(v || '').replace(/[€\s]/g, ''), neg = /-$/.test(s);
+  var n = num(s.replace(/-$/, ''));
+  return neg ? -n : n;
+}
+function prepararImport(rows, nombre) {
+  rows = (rows || []).filter(function (r) { return r && r.some(function (x) { return String(x).trim() !== ''; }); });
+  if (!rows.length) return toast('El archivo está vacío', true);
+  IMP = { rows: rows, map: detectar(rows), nombre: nombre };
+  pintarImport();
+}
+function filasImport() {
+  var m = IMP.map, out = [];
+  IMP.rows.slice(m.fila + 1).forEach(function (r) {
+    var f = aFecha(r[m.fecha]);
+    if (!f) return;
+    var imp = m.importe >= 0 ? aNum(r[m.importe]) : (m.abono >= 0 ? Math.abs(aNum(r[m.abono])) : 0) - (m.cargo >= 0 ? Math.abs(aNum(r[m.cargo])) : 0);
+    var con = [m.concepto >= 0 ? r[m.concepto] : '', m.concepto2 >= 0 ? r[m.concepto2] : ''].map(function (x) { return String(x == null ? '' : x).trim(); }).filter(Boolean).join(' · ');
+    var sal = m.saldo >= 0 && String(r[m.saldo]).trim() !== '' ? Math.round(aNum(r[m.saldo]) * 100) / 100 : '';
+    out.push({ fecha: f, valor: m.valor >= 0 ? aFecha(r[m.valor]) : '', concepto: con, importe: Math.round(imp * 100) / 100, saldo: sal });
+  });
+  return out;
+}
+function pintarImport() {
+  var m = IMP.map, cab = IMP.rows[m.fila] || [];
+  var cols = [[-1, '— ninguna —']].concat(cab.map(function (c, i) { return [i, String(c === '' || c == null ? 'Columna ' + (i + 1) : c)]; }));
+  var filas = filasImport();
+  var h = '<div class="info"><b>' + esc(IMP.nombre) + '</b>: comprueba que cada dato sale de la columna correcta.</div>' +
+    '<div class="form2" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><div><label>Fila de títulos</label><input type="number" min="1" value="' + (m.fila + 1) + '" onchange="IMP.map.fila=Math.max(0,Number(this.value)-1);pintarImport()"></div>' +
+    ROLES.map(function (r) { return '<div><label>' + r[1] + '</label><select onchange="IMP.map.' + r[0] + '=Number(this.value);pintarImport()">' + opciones(cols, m[r[0]]) + '</select></div>'; }).join('') + '</div>';
+  h += '<div class="tabla" style="margin-top:10px;max-height:260px"><table><tr><th>Fecha</th><th>Concepto</th><th class="n">Importe</th><th class="n">Saldo</th></tr>' +
+    filas.slice(0, 8).map(function (f) {
+      return '<tr><td>' + fd(f.fecha) + '</td><td>' + esc(f.concepto) + '</td><td class="n ' + (f.importe < 0 ? 'rojo' : 'verde') + '">' + eur(f.importe) + '</td><td class="n">' + (f.saldo === '' ? '' : eur(f.saldo)) + '</td></tr>';
+    }).join('') + '</table></div>';
+  h += '<button class="btn" style="margin-top:12px" ' + (filas.length ? '' : 'disabled') + ' onclick="importarExtracto()">Cargar ' + filas.length + ' movimientos</button>';
+  $('bxPrev').innerHTML = h;
+}
+function importarExtracto() {
+  var cuenta = $('bxCuenta').value.trim();
+  if (!cuenta) return toast('Pon el nombre de la cuenta', true);
+  var filas = filasImport();
+  cargando(true, 'Cargando movimientos…');
+  call('importarMovs', { cid: S.admin.cid, cuenta: cuenta, filas: filas }).then(function (r) {
+    cargando(false); IMP = null;
+    toast(r.nuevos + ' movimientos nuevos' + (r.repetidos ? ', ' + r.repetidos + ' ya estaban' : '') + (r.saldo !== null ? ' · saldo ' + eur(r.saldo) : ''));
+    recargarFicha();
+  }).catch(fallo);
+}
+function buscarSugerencias() {
+  $('bxSug').innerHTML = '<div class="spin" style="margin:16px auto"></div>';
+  call('sugerencias', { cid: S.admin.cid }).then(function (l) { SUG = l; pintarSug(); }).catch(function (e) { $('bxSug').innerHTML = ''; fallo(e); });
+}
+function pintarSug() {
+  if (!SUG.length) { $('bxSug').innerHTML = '<div class="sub" style="margin-top:10px">No hay coincidencias nuevas.</div>'; return; }
+  $('bxSug').innerHTML = '<div class="tabla" style="margin-top:10px"><table><tr><th></th><th>Banco</th><th class="n">Importe</th><th>Factura</th><th class="n">Pendiente</th><th class="n">Enlazar</th></tr>' +
+    SUG.map(function (s, i) {
+      return '<tr><td><input type="checkbox" class="chks" value="' + i + '" ' + (s.seguro ? 'checked' : '') + '></td>' +
+        '<td><div>' + fd(s.mov.fecha) + ' · ' + esc(s.mov.cuenta) + '</div><div class="sub">' + esc(s.mov.concepto) + '</div></td>' +
+        '<td class="n ' + (s.mov.importe < 0 ? 'rojo' : 'verde') + '">' + eur(s.mov.importe) + '</td>' +
+        '<td><div>' + esc(s.fac.contraparte || '—') + ' ' + esc(s.fac.numero || '') + '</div><div class="sub">' + fd(s.fac.fecha) + ' · total ' + eur(s.fac.total) + (s.exacto ? '' : ' · <b>pago parcial</b>') + '</div></td>' +
+        '<td class="n">' + eur(s.fac.pendiente) + '</td><td class="n"><b>' + eur(s.importe) + '</b></td></tr>';
+    }).join('') +
+    '</table></div><div class="barra" style="margin-top:10px"><button class="btn" onclick="puntearSug()">Enlazar las marcadas</button><span class="sub">Vienen marcadas las que coinciden en importe y nombre.</span></div>';
+}
+function puntearSug() {
+  var items = Array.prototype.filter.call(document.querySelectorAll('.chks'), function (c) { return c.checked; }).map(function (c) {
+    var s = SUG[Number(c.value)]; return { movId: s.movId, facturaId: s.facturaId, importe: s.importe };
+  });
+  if (!items.length) return toast('Marca alguna', true);
+  cargando(true, 'Enlazando…');
+  call('puntear', { cid: S.admin.cid, items: items }).then(function (n) { cargando(false); toast(n + ' enlazados'); SUG = []; recargarFicha(); }).catch(fallo);
+}
+function modalPuntear(movId) {
+  var d = S.admin.ficha, m = (d.movimientos || []).filter(function (x) { return x.ID === movId; })[0];
+  if (!m) return;
+  var tipo = m.Importe < 0 ? 'Gasto' : 'Venta';
+  var cand = d.facturas.filter(function (f) { return f.Tipo === tipo && f.Estado !== 'Descartada' && f.PorPuntear > 0.009; })
+    .sort(function (a, b) { return Math.abs(a.PorPuntear - m.Restante) - Math.abs(b.PorPuntear - m.Restante); });
+  abrirModal('<h3 style="margin-top:0">Enlazar movimiento</h3><div class="info" style="margin-top:0">' + fd(m.Fecha) + ' · ' + esc(m.Cuenta) + '<br><b>' + esc(m.Concepto) + '</b><br>Importe ' + eur(m.Importe) + ' · sin enlazar ' + eur(m.Restante) + '</div>' +
+    '<input placeholder="Buscar factura…" oninput="filtrarCand(this.value)" style="margin-top:10px"><div id="candList" style="margin-top:8px">' +
+    cand.map(function (f) {
+      var imp = Math.min(m.Restante, f.PorPuntear);
+      return '<div class="fila cand" data-t="' + esc(((f.Contraparte || '') + ' ' + (f.Numero || '') + ' ' + f.Total).toLowerCase()) + '"><div style="min-width:0"><div>' + esc(f.Contraparte || '—') + ' <span class="sub">' + esc(f.Numero) + '</span></div>' +
+        '<div class="sub">' + fd(f.Fecha) + ' · total ' + eur(f.Total) + ' · pendiente ' + eur(f.PorPuntear) + '</div></div>' +
+        '<div style="display:flex;gap:6px;align-items:center"><input style="width:100px" inputmode="decimal" id="ci_' + f.ID + '" value="' + imp.toFixed(2) + '"><button class="btn peq" onclick="enlazar(\'' + movId + '\',\'' + f.ID + '\')">Enlazar</button></div></div>';
+    }).join('') +
+    (cand.length ? '' : '<div class="sub">No hay facturas ' + (tipo === 'Gasto' ? 'de gasto' : 'de venta') + ' pendientes en este año.</div>') + '</div>', true);
+}
+function filtrarCand(q) {
+  q = q.toLowerCase();
+  Array.prototype.forEach.call(document.querySelectorAll('.cand'), function (e) { e.style.display = !q || e.getAttribute('data-t').indexOf(q) >= 0 ? '' : 'none'; });
+}
+function enlazar(movId, facId) {
+  var imp = num($('ci_' + facId).value);
+  cargando(true, 'Enlazando…');
+  call('puntear', { cid: S.admin.cid, items: [{ movId: movId, facturaId: facId, importe: imp }] }).then(function () { cargando(false); cerrarModal(); toast('Enlazado'); recargarFicha(); }).catch(fallo);
+}
+function quitarPunteo(id) {
+  if (!confirm('¿Quitar el enlace entre el movimiento y la factura?')) return;
+  cargando(true);
+  call('despuntear', { cid: S.admin.cid, id: id }).then(function () { cargando(false); cerrarModal(); toast('Enlace quitado'); recargarFicha(); }).catch(fallo);
+}
+function borrarLote(l) {
+  if (!confirm('¿Deshacer esta carga? Se borran sus movimientos y sus enlaces con facturas.')) return;
+  cargando(true, 'Deshaciendo…');
+  call('borrarLote', { cid: S.admin.cid, lote: l }).then(function (n) { cargando(false); toast(n + ' movimientos borrados'); recargarFicha(); }).catch(fallo);
 }
 
 /* --- Datos fiscales (formulario compartido con alta) --- */
