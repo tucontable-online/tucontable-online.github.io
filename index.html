@@ -295,6 +295,7 @@ function selectorAnio(fn) {
 function vInicio(d) {
   var r = d.resumen, t = d.tesoreria, hu = d.hucha;
   var h = '<div class="barra" style="justify-content:space-between"><h2 style="margin:0">Hola, ' + esc(d.cliente.Nombre) + '</h2>' + selectorAnio('clienteInicio').replace('class="barra"', 'style="display:flex;gap:8px;align-items:center"') + '</div>';
+  h += bloqueNotifCliente(d);
   h += '<div class="grid g2">';
   h += '<div class="card"><h3>Dinero en bancos</h3>';
   if (t.hayDatos) {
@@ -339,7 +340,8 @@ function grafico(meses) {
 function itemAgenda(a) {
   return '<div class="fila"><div><div>' + esc(a.concepto) + '</div><div class="sub">' + fd(a.fecha) +
     (a.vencido ? ' · <span class="rojo">vencido</span>' : '') + (a.estimado ? ' · importe estimado' : '') + '</div></div>' +
-    '<b class="' + (a.sentido === 'Cobro' ? 'verde' : 'rojo') + '" style="white-space:nowrap">' + (a.sentido === 'Cobro' ? '+' : '−') + eur(a.importe) + '</b></div>';
+    (a.sentido === 'Aviso' ? '<span class="badge b-pend" style="white-space:nowrap">🔔 Plazo</span>' :
+    '<b class="' + (a.sentido === 'Cobro' ? 'verde' : 'rojo') + '" style="white-space:nowrap">' + (a.sentido === 'Cobro' ? '+' : '−') + eur(a.importe) + '</b>') + '</div>';
 }
 
 /* --- Subir --- */
@@ -602,10 +604,11 @@ function pintarFicha() {
     '<button class="btn sec peq" onclick="modalExportar()">⬇ Exportar</button>' +
     '<a class="btn sec peq" style="text-decoration:none" target="_blank" href="' + esc(d.admin.carpetaUrl) + '">📁 Carpeta</a>' +
     '<a class="btn sec peq" style="text-decoration:none" target="_blank" href="' + esc(d.admin.hojaUrl) + '">📄 Hoja</a></div></div></div>';
-  var pts = [['facturas', 'Facturas' + (d.pendientes ? ' (' + d.pendientes + ')' : '')], ['banco', 'Banco'], ['resumen', 'Resumen e impuestos'], ['tesoreria', 'Tesorería'], ['prevision', 'Previsión'], ['presentados', 'Presentados'], ['datos', 'Datos fiscales']];
+  var pts = [['facturas', 'Facturas' + (d.pendientes ? ' (' + d.pendientes + ')' : '')], ['banco', 'Banco'], ['notificaciones', 'Notificaciones' + (nPend(d) ? ' (' + nPend(d) + ')' : '')], ['resumen', 'Resumen e impuestos'], ['tesoreria', 'Tesorería'], ['prevision', 'Previsión'], ['presentados', 'Presentados'], ['datos', 'Datos fiscales']];
   h += '<div class="pt">' + pts.map(function (p) { return '<button class="' + (pt === p[0] ? 'on' : '') + '" onclick="irPt(\'' + p[0] + '\')">' + p[1] + '</button>'; }).join('') + '</div>';
   if (pt === 'facturas') h += aFacturas(d);
   else if (pt === 'banco') h += aBanco(d);
+  else if (pt === 'notificaciones') h += aNotif(d);
   else if (pt === 'resumen') h += aResumen(d);
   else if (pt === 'tesoreria') h += aTesoreria(d);
   else if (pt === 'prevision') h += aPrevision(d);
@@ -1120,6 +1123,104 @@ function borrarLote(l) {
   if (!confirm('¿Deshacer esta carga? Se borran sus movimientos y sus enlaces con facturas.')) return;
   cargando(true, 'Deshaciendo…');
   call('borrarLote', { cid: S.admin.cid, lote: l }).then(function (n) { cargando(false); toast(n + ' movimientos borrados'); recargarFicha(); }).catch(fallo);
+}
+
+/* --- Notificaciones --- */
+var ORGANISMOS = ['Agencia Tributaria', 'Seguridad Social', 'DGT', 'DEHú', 'Generalitat Valenciana', 'Ayuntamiento', 'Juzgado (LexNET)', 'Otro'];
+function nPend(d) { return (d.notificaciones || []).filter(function (n) { return n.Estado === 'Pendiente'; }).length; }
+function diasHasta(f, hoy) {
+  if (!f) return null;
+  return Math.round((Date.UTC(+f.slice(0, 4), +f.slice(5, 7) - 1, +f.slice(8, 10)) - Date.UTC(+hoy.slice(0, 4), +hoy.slice(5, 7) - 1, +hoy.slice(8, 10))) / 864e5);
+}
+function badgeNotif(n, hoy) {
+  if (n.Estado === 'Atendida') return '<span class="badge b-cont">Atendida</span>';
+  if (n.Estado === 'Informativa') return '<span class="badge">Informativa</span>';
+  var dd = diasHasta(n.Plazo, hoy);
+  if (dd === null) return '<span class="badge b-pend">En curso</span>';
+  if (dd < 0) return '<span class="badge b-gasto">Plazo vencido el ' + fd(n.Plazo) + '</span>';
+  var urg = dd <= 7;
+  return '<span class="badge ' + (urg ? 'b-gasto' : 'b-pend') + '">Plazo ' + fd(n.Plazo) + (urg ? ' · ' + (dd === 0 ? 'hoy' : 'quedan ' + dd + ' días') : '') + '</span>';
+}
+function itemNotif(n, hoy, admin) {
+  return '<div class="fila" style="align-items:flex-start;cursor:pointer" onclick="verNotif(\'' + n.ID + '\')"><div style="min-width:0;flex:1"><div style="font-weight:600">' + esc(n.Asunto) + '</div>' +
+    '<div class="sub">' + esc(n.Organismo) + ' · ' + fd(n.Fecha) +
+    (admin ? (n.Vista ? ' · vista por el cliente el ' + fd(n.Vista) : ' · <span class="ambar">aún no vista por el cliente</span>') : '') + '</div>' +
+    '<div style="margin-top:4px">' + badgeNotif(n, hoy) + (n.Archivo ? ' <span class="sub">📎</span>' : '') + '</div></div>' +
+    (admin ? '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end" onclick="event.stopPropagation()">' +
+      (n.Estado !== 'Atendida' ? '<button class="btn sec peq" onclick="estadoNotif(\'' + n.ID + '\',\'Atendida\')">Atendida</button>'
+        : '<button class="btn sec peq" onclick="estadoNotif(\'' + n.ID + '\',\'Pendiente\')">Reabrir</button>') +
+      '<button class="btn sec peq" onclick="borrarNotif(\'' + n.ID + '\')">Borrar</button></div>' : '') + '</div>';
+}
+function bloqueNotifCliente(d) {
+  var l = d.notificaciones || [];
+  if (!l.length) return '';
+  var pend = l.filter(function (n) { return n.Estado === 'Pendiente'; });
+  var ver = pend.length ? pend : l.slice(0, 3);
+  return '<div class="card" style="' + (pend.length ? 'border-color:#f3d491;background:#fffdf6' : '') + '"><h3>🔔 Notificaciones' + (pend.length ? ' · ' + pend.length + ' en curso' : '') + '</h3>' +
+    ver.map(function (n) { return itemNotif(n, d.hoy, false); }).join('') +
+    (l.length > ver.length ? '<button class="btn sec peq" style="margin-top:10px" onclick="todasNotif()">Ver todas (' + l.length + ')</button>' : '') +
+    '<div class="sub" style="margin-top:8px">La asesoría revisa tus buzones oficiales y te avisa aquí de cada notificación.</div></div>';
+}
+function todasNotif() {
+  var d = S.data;
+  abrirModal('<h3 style="margin-top:0">Notificaciones</h3>' + (d.notificaciones || []).map(function (n) { return itemNotif(n, d.hoy, false); }).join(''), true);
+}
+function mostrarDoc(a) {
+  var v = $('visor'); if (!v) return;
+  var bin = atob(a.base64), arr = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  var url = URL.createObjectURL(new Blob([arr], { type: a.mime }));
+  v.innerHTML = a.mime.indexOf('image/') === 0 ? '<img src="' + url + '" alt="documento">' : '<iframe src="' + url + '"></iframe>';
+  $('visorPie').innerHTML = '<a class="btn sec peq" style="display:inline-block;margin-top:8px;text-decoration:none" href="' + url + '" download="' + esc(a.nombre) + '">Descargar</a>';
+}
+function verNotif(id) {
+  var admin = S.modo === 'admin' && !S.verComo;
+  var d = admin ? S.admin.ficha : S.data;
+  var n = (d.notificaciones || []).filter(function (x) { return x.ID === id; })[0];
+  if (!n) return;
+  abrirModal('<h3 style="margin:0 0 6px">' + esc(n.Asunto) + '</h3><div class="sub">' + esc(n.Organismo) + ' · recibida el ' + fd(n.Fecha) + '</div>' +
+    '<div style="margin:8px 0">' + badgeNotif(n, d.hoy) + '</div>' + (n.Notas ? '<div class="info">' + esc(n.Notas) + '</div>' : '') +
+    (n.Archivo ? '<div class="visor" id="visor" style="margin-top:12px"><div class="spin"></div></div><div id="visorPie"></div>' : ''), !n.Archivo);
+  call('verNotif', { cid: admin ? S.admin.cid : S.verComo, id: id }).then(function (a) {
+    if (!admin && !S.verComo && !n.Vista) n.Vista = d.hoy;
+    if (!a.sinArchivo) mostrarDoc(a);
+  }).catch(function (e) { var v = $('visor'); if (v && e.message !== 'SESION') v.innerHTML = '<div class="sub" style="padding:20px">' + esc(e.message) + '</div>'; });
+}
+function aNotif(d) {
+  var tieneEmail = !!d.admin.cliente.Email;
+  var h = '<div class="card"><h3>Registrar notificación</h3><div class="sub">Cuando revises sus buzones (Hacienda, Seguridad Social, DGT, DEHú…), registra aquí lo que llegue. El cliente lo ve en su inicio y, si tiene plazo, en su calendario.</div>' +
+    '<div class="form2"><div><label>Fecha de puesta a disposición</label><input id="nFecha" type="date" value="' + hoyStr() + '"></div>' +
+    '<div><label>Organismo</label><input id="nOrg" list="dlOrg" value="Agencia Tributaria"><datalist id="dlOrg">' + ORGANISMOS.map(function (o) { return '<option value="' + esc(o) + '">'; }).join('') + '</datalist></div></div>' +
+    '<label>Asunto</label><input id="nAsunto" placeholder="Ej.: Requerimiento de documentación IVA 3T">' +
+    '<div class="form2"><div><label>Plazo para contestar o pagar (si tiene)</label><input id="nPlazo" type="date"></div>' +
+    '<div><label>Tipo</label><select id="nEstado"><option value="Pendiente">Requiere actuación</option><option value="Informativa">Solo informativa</option></select></div></div>' +
+    '<label>Explicación para el cliente (opcional)</label><textarea id="nNotas" rows="2" placeholder="Ej.: Piden justificar dos facturas. Lo preparamos nosotros, no tienes que hacer nada."></textarea>' +
+    '<div class="form2"><div><label>Documento (PDF o foto, opcional)</label><input id="nFile" type="file" accept="application/pdf,image/*"></div>' +
+    '<div><label class="chk" style="margin-top:28px"><input type="checkbox" id="nAvisar" ' + (tieneEmail ? 'checked' : 'disabled') + '> Avisar al cliente por email' + (tieneEmail ? '' : ' (no tiene email)') + '</label></div></div>' +
+    '<button class="btn" style="margin-top:12px" onclick="altaNotif()">Registrar</button></div>';
+  var l = d.notificaciones || [];
+  h += '<div class="card"><h3>Notificaciones del cliente</h3>' + (l.length ? l.map(function (n) { return itemNotif(n, d.hoy, true); }).join('') : '<div class="sub">Ninguna registrada.</div>') + '</div>';
+  return h;
+}
+function altaNotif() {
+  var d = { cid: S.admin.cid, Fecha: $('nFecha').value, Organismo: $('nOrg').value, Asunto: $('nAsunto').value, Plazo: $('nPlazo').value,
+    Estado: $('nEstado').value, Notas: $('nNotas').value, avisar: $('nAvisar').checked };
+  if (!d.Asunto.trim()) return toast('Pon el asunto', true);
+  var f = $('nFile').files[0];
+  cargando(true, 'Guardando…');
+  (f ? prepararArchivo(f) : Promise.resolve(null)).then(function (a) {
+    if (a) { d.mime = a.mime; d.base64 = a.base64; }
+    return call('altaNotif', d);
+  }).then(function (r) {
+    cargando(false);
+    if (r.aviso && r.aviso !== 'enviado') toast(r.aviso, true); else toast('Registrada' + (r.aviso === 'enviado' ? ' y avisado por email' : ''));
+    recargarFicha();
+  }).catch(fallo);
+}
+function estadoNotif(id, e) { cargando(true); call('estadoNotif', { cid: S.admin.cid, id: id, estado: e }).then(function () { cargando(false); recargarFicha(); }).catch(fallo); }
+function borrarNotif(id) {
+  if (!confirm('¿Borrar esta notificación?')) return;
+  cargando(true); call('borrarNotif', { cid: S.admin.cid, id: id }).then(function () { cargando(false); recargarFicha(); }).catch(fallo);
 }
 
 /* --- Datos fiscales (formulario compartido con alta) --- */
