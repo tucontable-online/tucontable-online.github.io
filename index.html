@@ -296,6 +296,7 @@ function vInicio(d) {
   var r = d.resumen, t = d.tesoreria, hu = d.hucha;
   var h = '<div class="barra" style="justify-content:space-between"><h2 style="margin:0">Hola, ' + esc(d.cliente.Nombre) + '</h2>' + selectorAnio('clienteInicio').replace('class="barra"', 'style="display:flex;gap:8px;align-items:center"') + '</div>';
   h += bloqueNotifCliente(d);
+  h += bloqueCertCliente(d);
   h += '<div class="grid g2">';
   h += '<div class="card"><h3>Dinero en bancos</h3>';
   if (t.hayDatos) {
@@ -340,7 +341,7 @@ function grafico(meses) {
 function itemAgenda(a) {
   return '<div class="fila"><div><div>' + esc(a.concepto) + '</div><div class="sub">' + fd(a.fecha) +
     (a.vencido ? ' · <span class="rojo">vencido</span>' : '') + (a.estimado ? ' · importe estimado' : '') + '</div></div>' +
-    (a.sentido === 'Aviso' ? '<span class="badge b-pend" style="white-space:nowrap">🔔 Plazo</span>' :
+    (a.sentido === 'Aviso' ? '<span class="badge b-pend" style="white-space:nowrap">' + (a.tipo === 'Certificado' ? '🔐 Certificado' : '🔔 Plazo') + '</span>' :
     '<b class="' + (a.sentido === 'Cobro' ? 'verde' : 'rojo') + '" style="white-space:nowrap">' + (a.sentido === 'Cobro' ? '+' : '−') + eur(a.importe) + '</b>') + '</div>';
 }
 
@@ -565,6 +566,7 @@ function pintarAdmin() {
     '<div class="card" style="margin-top:12px"><h3>Por revisar</h3>' + (l.filter(function (c) { return c.Pendientes > 0; }).map(function (c) {
       return '<div class="fila click" style="cursor:pointer" onclick="abrirFicha(\'' + c.ID + '\')"><span>' + esc(c.Nombre) + '</span><span class="badge b-pend">' + c.Pendientes + ' nuevas</span></div>';
     }).join('') || '<div class="sub">Todo revisado.</div>') + '</div>' +
+    bloqueCertAdmin(l) +
     (l.length ? '' : '<div class="card"><b>Empieza dando de alta tu primer cliente</b> con el botón “+ Cliente” de arriba. Recuerda configurar antes el nombre de tu despacho y la lectura automática en ⚙.</div>') +
     '</div></div>';
   pintarListaCli();
@@ -575,7 +577,7 @@ function pintarListaCli() {
   var el = $('listaCli'); if (!el) return;
   el.innerHTML = S.admin.clientes.filter(function (c) { return !q || (c.Nombre + ' ' + c.NIF).toLowerCase().indexOf(q) >= 0; }).map(function (c) {
     return '<div class="cli ' + (S.admin.cid === c.ID ? 'on' : '') + '" onclick="abrirFicha(\'' + c.ID + '\')"><div style="min-width:0"><div class="t">' + esc(c.Nombre) + (c.Activo ? '' : ' <span class="badge">inactivo</span>') + '</div>' +
-      '<div class="sub">' + esc(c.RegimenRenta) + ' · IVA ' + esc(c.RegimenIVA) + '</div></div>' + (c.Pendientes ? '<span class="badge b-pend">' + c.Pendientes + '</span>' : '') + '</div>';
+      '<div class="sub">' + esc(c.RegimenRenta) + ' · IVA ' + esc(c.RegimenIVA) + '</div></div>' + (c.Cert && c.Cert.dias !== null && c.Cert.dias <= 30 ? '<span title="Certificado" style="margin-right:4px">🔐</span>' : '') + (c.Pendientes ? '<span class="badge b-pend">' + c.Pendientes + '</span>' : '') + '</div>';
   }).join('') || '<div class="sub">Sin clientes</div>';
 }
 
@@ -604,11 +606,12 @@ function pintarFicha() {
     '<button class="btn sec peq" onclick="modalExportar()">⬇ Exportar</button>' +
     '<a class="btn sec peq" style="text-decoration:none" target="_blank" href="' + esc(d.admin.carpetaUrl) + '">📁 Carpeta</a>' +
     '<a class="btn sec peq" style="text-decoration:none" target="_blank" href="' + esc(d.admin.hojaUrl) + '">📄 Hoja</a></div></div></div>';
-  var pts = [['facturas', 'Facturas' + (d.pendientes ? ' (' + d.pendientes + ')' : '')], ['banco', 'Banco'], ['notificaciones', 'Notificaciones' + (nPend(d) ? ' (' + nPend(d) + ')' : '')], ['resumen', 'Resumen e impuestos'], ['tesoreria', 'Tesorería'], ['prevision', 'Previsión'], ['presentados', 'Presentados'], ['datos', 'Datos fiscales']];
+  var pts = [['facturas', 'Facturas' + (d.pendientes ? ' (' + d.pendientes + ')' : '')], ['banco', 'Banco'], ['notificaciones', 'Notificaciones' + (nPend(d) ? ' (' + nPend(d) + ')' : '')], ['certificados', 'Certificados' + (nCertAviso(d) ? ' (' + nCertAviso(d) + ')' : '')], ['resumen', 'Resumen e impuestos'], ['tesoreria', 'Tesorería'], ['prevision', 'Previsión'], ['presentados', 'Presentados'], ['datos', 'Datos fiscales']];
   h += '<div class="pt">' + pts.map(function (p) { return '<button class="' + (pt === p[0] ? 'on' : '') + '" onclick="irPt(\'' + p[0] + '\')">' + p[1] + '</button>'; }).join('') + '</div>';
   if (pt === 'facturas') h += aFacturas(d);
   else if (pt === 'banco') h += aBanco(d);
   else if (pt === 'notificaciones') h += aNotif(d);
+  else if (pt === 'certificados') h += aCert(d);
   else if (pt === 'resumen') h += aResumen(d);
   else if (pt === 'tesoreria') h += aTesoreria(d);
   else if (pt === 'prevision') h += aPrevision(d);
@@ -1222,6 +1225,72 @@ function borrarNotif(id) {
   if (!confirm('¿Borrar esta notificación?')) return;
   cargando(true); call('borrarNotif', { cid: S.admin.cid, id: id }).then(function () { cargando(false); recargarFicha(); }).catch(fallo);
 }
+
+/* --- Certificados digitales --- */
+function nCertAviso(d) { return (d.certificados || []).filter(function (c) { return c.dias !== null && c.dias <= 30; }).length; }
+function badgeCert(c) {
+  if (c.dias === null) return '<span class="badge">Sin fecha</span>';
+  if (c.dias < 0) return '<span class="badge b-gasto">Caducado el ' + fd(c.Caduca) + '</span>';
+  if (c.dias <= 30) return '<span class="badge b-gasto">Caduca el ' + fd(c.Caduca) + ' · ' + (c.dias === 0 ? 'hoy' : 'quedan ' + c.dias + ' días') + '</span>';
+  if (c.dias <= 60) return '<span class="badge b-pend">Caduca el ' + fd(c.Caduca) + '</span>';
+  return '<span class="badge b-cont">En vigor hasta ' + fd(c.Caduca) + '</span>';
+}
+function bloqueCertCliente(d) {
+  var l = (d.certificados || []).filter(function (c) { return c.dias !== null && c.dias <= 60; });
+  if (!l.length) return '';
+  return '<div class="card" style="border-color:#f3d491;background:#fffdf6"><h3>🔐 Certificado digital</h3>' + l.map(function (c) {
+    return '<div class="fila"><div><div style="font-weight:600">' + esc(c.Titular) + '</div><div class="sub">' + esc(c.Tipo) + '</div></div>' + badgeCert(c) + '</div>';
+  }).join('') + '<div class="sub" style="margin-top:8px">Sin certificado en vigor no se pueden presentar tus impuestos. Llámanos y te ayudamos a renovarlo.</div></div>';
+}
+function bloqueCertAdmin(l) {
+  var x = l.filter(function (c) { return c.Cert && c.Cert.dias !== null && c.Cert.dias <= 60; })
+    .sort(function (a, b) { return String(a.Cert.Caduca).localeCompare(String(b.Cert.Caduca)); });
+  return '<div class="card"><h3>🔐 Certificados que caducan (60 días)</h3>' + (x.map(function (c) {
+    return '<div class="fila" style="cursor:pointer" onclick="S.admin.pt=\'certificados\';abrirFicha(\'' + c.ID + '\')"><span>' + esc(c.Nombre) + '<br><span class="sub">' + esc(c.Cert.Titular) + '</span></span>' + badgeCert(c.Cert) + '</div>';
+  }).join('') || '<div class="sub">Ninguno caduca en los próximos 60 días.</div>') + '</div>';
+}
+function aCert(d) {
+  var c = d.admin.cliente, l = d.certificados || [];
+  var h = '<div class="card"><h3>Certificados del cliente</h3><div class="sub">Apunta la fecha de caducidad de cada certificado. El cliente verá el aviso en su inicio 60 días antes y tú lo verás en la portada del panel.</div>' +
+    (l.length ? l.map(function (k) {
+      return '<div class="fila" style="align-items:flex-start"><div style="min-width:0;flex:1"><div style="font-weight:600">' + esc(k.Titular) + (k.NIF ? ' · ' + esc(k.NIF) : '') + '</div>' +
+        '<div class="sub">' + esc(k.Tipo) + ' · ' + esc(k.Custodia) + (k.Avisado ? ' · avisado el ' + fd(k.Avisado) : '') + '</div>' +
+        (k.Notas ? '<div class="sub">' + esc(k.Notas) + '</div>' : '') + '<div style="margin-top:4px">' + badgeCert(k) + '</div></div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' +
+        '<button class="btn sec peq" onclick="formCert(\'' + k.ID + '\')">Renovar / editar</button>' +
+        (c.Email ? '<button class="btn sec peq" onclick="avisarCert(\'' + k.ID + '\')">Avisar por email</button>' : '') +
+        '<button class="btn sec peq" onclick="borrarCert(\'' + k.ID + '\')">Borrar</button></div></div>';
+    }).join('') : '<div class="sub" style="margin-top:8px">Ninguno registrado.</div>') +
+    '<button class="btn" style="margin-top:12px" onclick="formCert()">+ Añadir certificado</button></div>';
+  return h;
+}
+function formCert(id) {
+  var d = S.admin.ficha, c = d.admin.cliente;
+  var k = (d.certificados || []).filter(function (x) { return x.ID === id; })[0] || { Titular: c.Nombre, NIF: c.NIF, Tipo: c.RegimenRenta === 'Sociedad' ? 'Representante de sociedad' : 'Persona física', Custodia: d.custodiaCert[0] };
+  abrirModal('<h3 style="margin-top:0">' + (id ? 'Renovar o editar certificado' : 'Nuevo certificado') + '</h3>' +
+    '<div class="form2"><div><label>Titular</label><input id="kTit" value="' + esc(k.Titular) + '"></div><div><label>NIF</label><input id="kNif" value="' + esc(k.NIF) + '"></div></div>' +
+    '<div class="form2"><div><label>Tipo</label><select id="kTipo">' + opciones(d.tiposCert, k.Tipo) + '</select></div>' +
+    '<div><label>Fecha de caducidad</label><input id="kCad" type="date" value="' + esc(k.Caduca || '') + '"></div></div>' +
+    '<label>Dónde está</label><select id="kCus">' + opciones(d.custodiaCert, k.Custodia) + '</select>' +
+    '<label>Notas (opcional)</label><input id="kNot" value="' + esc(k.Notas || '') + '" placeholder="Ej.: renovar con videollamada FNMT">' +
+    (id ? '<div class="sub" style="margin-top:8px">Al renovar, cambia solo la fecha de caducidad por la nueva.</div>' : '') +
+    '<button class="btn" style="margin-top:14px" onclick="guardarCert(\'' + (id || '') + '\')">Guardar</button>', true);
+}
+function guardarCert(id) {
+  var x = { cid: S.admin.cid, ID: id, Titular: $('kTit').value, NIF: $('kNif').value, Tipo: $('kTipo').value, Caduca: $('kCad').value, Custodia: $('kCus').value, Notas: $('kNot').value };
+  if (!x.Caduca) return toast('Pon la fecha de caducidad', true);
+  cargando(true);
+  call('guardarCert', x).then(function () { cargando(false); cerrarModal(); toast('Guardado'); recargarFicha(); actualizarCertLista(); }).catch(fallo);
+}
+function avisarCert(id) {
+  cargando(true, 'Enviando…');
+  call('avisarCert', { id: id }).then(function () { cargando(false); toast('Aviso enviado por email'); recargarFicha(); }).catch(fallo);
+}
+function borrarCert(id) {
+  if (!confirm('¿Borrar este certificado?')) return;
+  cargando(true); call('borrarCert', { id: id }).then(function () { cargando(false); recargarFicha(); actualizarCertLista(); }).catch(fallo);
+}
+function actualizarCertLista() { call('clientes').then(function (l) { S.admin.clientes = l; pintarListaCli(); }).catch(function () {}); }
 
 /* --- Datos fiscales (formulario compartido con alta) --- */
 function formCliente(c, p, x) {
